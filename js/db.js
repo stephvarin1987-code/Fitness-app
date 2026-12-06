@@ -1,8 +1,8 @@
 // Stockage local : IndexedDB, un magasin par type de données.
 // Aucune donnée ne quitte l'appareil (export/import JSON pour sauvegarder ou transférer).
 const DB_NAME = 'fitness-app';
-const DB_VERSION = 1;
-export const STORES = ['kv', 'equipment', 'programs', 'workouts', 'cardio', 'body'];
+const DB_VERSION = 2; // v2 : ajout du magasin « photos »
+export const STORES = ['kv', 'equipment', 'programs', 'workouts', 'cardio', 'body', 'photos'];
 
 let dbPromise;
 function open() {
@@ -45,10 +45,17 @@ export const kvSet = (id, val) => db.put('kv', { ...val, id });
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(16).slice(2));
 
-// Sauvegarde complète en un objet JSON
+const blobToDataUrl = (blob) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(r.result); r.onerror = () => rej(r.error);
+  r.readAsDataURL(blob);
+});
+
+// Sauvegarde complète en un objet JSON (les photos sont converties en texte)
 export async function exportAll() {
-  const out = { app: 'fitness-app', version: 1, exportedAt: new Date().toISOString() };
+  const out = { app: 'fitness-app', version: 2, exportedAt: new Date().toISOString() };
   for (const s of STORES) out[s] = await db.all(s);
+  out.photos = await Promise.all(out.photos.map(async (p) => ({ ...p, blob: await blobToDataUrl(p.blob) })));
   return out;
 }
 
@@ -57,7 +64,13 @@ export async function importAll(data) {
   if (!data || data.app !== 'fitness-app') throw new Error('invalid');
   for (const s of STORES) {
     if (!Array.isArray(data[s])) continue;
-    for (const o of data[s]) if (o && typeof o.id === 'string') await db.put(s, o);
+    for (const o of data[s]) {
+      if (!o || typeof o.id !== 'string') continue;
+      if (s === 'photos') {
+        if (typeof o.blob !== 'string' || !o.blob.startsWith('data:image/')) continue;
+        await db.put(s, { ...o, blob: await (await fetch(o.blob)).blob() });
+      } else await db.put(s, o);
+    }
   }
 }
 

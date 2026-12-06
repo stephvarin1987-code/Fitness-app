@@ -1,7 +1,7 @@
 // Service worker : fonctionnement hors ligne.
 // Stratégie « cache d'abord, mise à jour en arrière-plan » : une nouvelle version
 // du site apparaît au deuxième chargement. Change CACHE pour forcer un nettoyage.
-const CACHE = 'fitness-v1';
+const CACHE = 'fitness-v2';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/db.js', './js/data.js', './js/i18n.js',

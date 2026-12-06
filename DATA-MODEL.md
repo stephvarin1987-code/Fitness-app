@@ -1,8 +1,8 @@
 # DATA-MODEL.md — App Fitness
 
-**Stockage local** : IndexedDB dans le navigateur de chaque appareil (aucun serveur, aucun compte). Les magasins sont : `kv` (profil, réglages, séance en cours), `equipment`, `programs`, `workouts`, `cardio`, `body`. Sauvegarde et transfert par export/import JSON. Chaque personne qui utilise l'app a ses propres données. Les tables ci-dessous décrivent les champs ; `user_id` n'existe pas en local.
+**Stockage local** : IndexedDB dans le navigateur de chaque appareil (aucun serveur, aucun compte). Les magasins sont : `kv` (profil, réglages, séance en cours), `equipment`, `programs`, `workouts`, `cardio`, `body`. Magasin `photos` ajouté (photos de progression réduites à 1280 px, incluses dans l'export JSON). Sauvegarde et transfert par export/import JSON. Chaque personne qui utilise l'app a ses propres données. Les tables ci-dessous décrivent les champs ; `user_id` n'existe pas en local.
 
-État de l'étape 2 : profil, matériel, programmes, séances, cardio et corps sont faits. Nutrition, photos et récupération viendront ensuite.
+État de l'étape 2 : profil, matériel, programmes, séances, cardio et corps sont faits. Suivi de progression fait (onglet Progrès : courbe par exercice, volume par muscle, courbes du corps, photos). Nutrition et récupération viendront ensuite.
 
 ## Profil et objectifs
 

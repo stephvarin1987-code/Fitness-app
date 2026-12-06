@@ -46,13 +46,13 @@ p { margin: 0 0 var(--s3); }
 /* Navigation : basse sur mobile, latérale sur PC */
 .nav {
   position: fixed; z-index: 20; left: 0; right: 0; bottom: 0;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: var(--surface); border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .nav a {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-height: 56px; color: var(--text-muted); text-decoration: none; font-size: 11px; font-weight: 600;
+  min-height: 56px; color: var(--text-muted); text-decoration: none; font-size: 10px; font-weight: 600; min-width: 0;
 }
 .nav svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .nav a.is-on { color: var(--accent); }
@@ -169,3 +169,15 @@ details.day > summary h3 { text-transform: uppercase; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Progrès */
+.nav a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 10px; background: var(--surface-2); border-radius: var(--r-pill); overflow: hidden; margin-top: 4px; }
+.bar > i { display: block; height: 100%; background: var(--accent); border-radius: var(--r-pill); transition: width .5s ease; }
+.vol { margin-bottom: var(--s3); }
+.photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+.photos figure { margin: 0; position: relative; }
+.photos img, .cmp img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--r-field); display: block; background: var(--surface-2); }
+.photos figcaption { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.photos .btn--ghost { position: absolute; top: 2px; right: 2px; background: rgb(0 0 0 / .55); color: #fff; min-height: 28px; padding: 0 8px; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }

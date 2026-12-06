@@ -19,16 +19,17 @@ const e1rm = (kg, reps) => kg * (1 + reps / 30); // formule d'Epley
 const isNative = () => !!window.Capacitor?.isNativePlatform?.(); // vrai dans l'APK
 
 // ---------------------------------------------------------------- État
-const S = { settings: {}, profile: {}, equips: [], programs: [], workouts: [], cardio: [], body: [], draft: null };
-const ui = { equipSel: null, showNewProg: false, newProg: { template: 'fullbody', days: 3, equipId: null }, open: {} };
+const S = { settings: {}, profile: {}, equips: [], programs: [], workouts: [], cardio: [], body: [], photos: [], draft: null };
+const ui = { period: '3m', progEx: null, metric: 'weight', cmpA: null, cmpB: null, equipSel: null, showNewProg: false, newProg: { template: 'fullbody', days: 3, equipId: null }, open: {} };
 
 async function load() {
   S.settings = await kvGet('settings', { id: 'settings', lang: detectLang(), activeEquip: null, activeProgram: null });
   S.profile = await kvGet('profile', { id: 'profile' });
   S.draft = await kvGet('draft', null);
-  [S.equips, S.programs, S.workouts, S.cardio, S.body] = await Promise.all(
-    ['equipment', 'programs', 'workouts', 'cardio', 'body'].map((s) => db.all(s))
+  [S.equips, S.programs, S.workouts, S.cardio, S.body, S.photos] = await Promise.all(
+    ['equipment', 'programs', 'workouts', 'cardio', 'body', 'photos'].map((s) => db.all(s))
   );
+  S.photos.sort((a, b) => a.ts - b.ts);
   S.workouts.sort((a, b) => b.ts - a.ts);
   S.cardio.sort((a, b) => b.ts - a.ts);
   S.body.sort((a, b) => b.ts - a.ts);
@@ -442,8 +443,149 @@ function viewSettings() {
     <button class="btn btn--danger btn--block" data-act="reset">${t('reset')}</button>`;
 }
 
+// ---------------------------------------------------------------- Progrès
+const PERIODS = { '4w': 28, '3m': 91, all: 0 };
+const periodStart = () => (PERIODS[ui.period] ? Date.now() - PERIODS[ui.period] * 86400000 : 0);
+const BODY_METRICS = [['weight', 'weight_kg', 'kg'], ['bf', 'bodyfat', '%'], ['waist', 'waist', 'cm'], ['hips', 'hips', 'cm'],
+  ['chest', 'chest', 'cm'], ['arm', 'arm', 'cm'], ['thigh', 'thigh', 'cm']];
+
+// Courbe dont l'axe horizontal est proportionnel au temps. pts = [{ts, date, v}] triés par date.
+function chartPts(pts, unit) {
+  if (pts.length < 2) return `<p class="muted" style="margin:0">${t('need_two')}</p>`;
+  const W = 300, H = 120, pad = 10;
+  const vs = pts.map((p) => p.v);
+  const min = Math.min(...vs), max = Math.max(...vs), span = max - min || 1;
+  const t0 = pts[0].ts, tspan = pts[pts.length - 1].ts - t0 || 1;
+  const xy = pts.map((p) => [pad + ((p.ts - t0) / tspan) * (W - 2 * pad), H - pad - ((p.v - min) / span) * (H - 2 * pad)]);
+  const grid = [0, 0.5, 1].map((f) => { const y = (pad + f * (H - 2 * pad)).toFixed(1); return `<line x1="${pad}" x2="${W - pad}" y1="${y}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`; }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(unit)}">${grid}
+    <polyline points="${xy.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${xy.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5" fill="var(--accent)"/>`).join('')}</svg>
+    <div class="chart__legend"><span>${fmtDate(pts[0].date)}</span><span>${fmt(min)}–${fmt(max)} ${esc(unit)}</span><span>${fmtDate(pts[pts.length - 1].date)}</span></div>`;
+}
+
+const signed = (n, unit) => `${n > 0 ? '+' : ''}${fmt(n)} ${unit}`;
+
+function volumeStats(start) {
+  const ws = weekStartTs();
+  const inP = S.workouts.filter((w) => w.ts >= start);
+  const first = inP.length ? Math.min(...inP.map((w) => w.ts)) : Date.now();
+  const weeks = Math.max(1, Math.round(((start || first) ? (Date.now() - (start || first)) : 0) / 604800000));
+  const tot = {}, cur = {};
+  for (const w of inP) for (const e of w.exercises) {
+    const m = EX[e.exId]?.m; if (!m) continue;
+    tot[m] = (tot[m] || 0) + e.sets.length;
+    if (w.ts >= ws) cur[m] = (cur[m] || 0) + e.sets.length;
+  }
+  return Object.keys(MUSCLES).map((m) => ({ m, cur: cur[m] || 0, avg: (tot[m] || 0) / weeks }));
+}
+
+function exerciseBlock(start) {
+  const ids = [...new Set(S.workouts.flatMap((w) => w.exercises.map((e) => e.exId)))].filter((id) => EX[id]);
+  if (!ids.length) return `<p class="muted" style="margin:0">${t('no_data_ex')}</p>`;
+  ids.sort((a, b) => tr(EX[a].name).localeCompare(tr(EX[b].name), loc()));
+  if (!ids.includes(ui.progEx)) ui.progEx = S.workouts[0].exercises.find((e) => EX[e.exId])?.exId ?? ids[0];
+  const ex = EX[ui.progEx];
+  const hist = [...S.workouts].reverse().map((w) => ({ w, e: w.exercises.find((x) => x.exId === ex.id) })).filter((x) => x.e);
+  const weighted = !ex.time && hist.some((x) => x.e.sets.some((s) => s.kg > 0));
+  const score = (s) => (weighted ? (s.kg > 0 ? e1rm(s.kg, s.reps) : 0) : s.reps);
+  const best = (e) => e.sets.reduce((a, s) => (score(s) > score(a) ? s : a), e.sets[0]);
+  const unit = weighted ? 'kg' : ex.time ? t('seconds') : t('reps');
+  const setStr = (s) => `${s.kg > 0 ? fmt(s.kg) + ' kg × ' : ''}${s.reps}${ex.time ? ' ' + t('seconds') : ''}`;
+  const pts = hist.filter((x) => x.w.ts >= start).map((x) => ({ ts: x.w.ts, date: x.w.date, v: Math.round(score(best(x.e)) * 10) / 10 }));
+  const allBest = hist.map((x) => best(x.e)).reduce((a, s) => (score(s) > score(a) ? s : a));
+  return `<select class="field" data-change="prog-ex" aria-label="${t('per_exercise')}">${ids.map((id) =>
+      `<option value="${id}" ${id === ex.id ? 'selected' : ''}>${esc(tr(EX[id].name))}</option>`).join('')}</select>
+    <div class="muted">${weighted ? t('est_1rm') + ' (kg)' : unit}</div>
+    ${chartPts(pts, unit)}
+    <p style="margin:0"><strong>${t('best_ever')} :</strong> ${esc(setStr(allBest))}</p>
+    <div><div class="lbl">${t('recent_sessions')}</div>${hist.slice(-5).reverse().map((x) =>
+      `<div class="list-item"><span>${fmtDate(x.w.date)}</span><strong>${esc(setStr(best(x.e)))}</strong></div>`).join('')}</div>`;
+}
+
+function bodyBlock(start) {
+  if (!S.body.length) return `<p class="muted" style="margin:0">${t('no_history')}</p>`;
+  if (!BODY_METRICS.some((m) => m[0] === ui.metric)) ui.metric = 'weight';
+  const [key, labelKey, unit] = BODY_METRICS.find((m) => m[0] === ui.metric);
+  const all = [...S.body].reverse().filter((b) => b[key] != null).map((b) => ({ ts: b.ts, date: b.date, v: b[key] }));
+  const pts = all.filter((p) => p.ts >= start);
+  let h = `<select class="field" data-change="metric" aria-label="${t('body_curves')}">${BODY_METRICS.map((m) =>
+    `<option value="${m[0]}" ${m[0] === key ? 'selected' : ''}>${esc(t(m[1]).replace(/ \(.*\)$/, ''))}</option>`).join('')}</select>${chartPts(pts, unit)}`;
+  const lines = [];
+  if (pts.length > 1) lines.push(`${t('change_period')} : <strong>${signed(pts[pts.length - 1].v - pts[0].v, unit)}</strong>`);
+  const lastP = all[all.length - 1];
+  const ref = lastP && [...all].reverse().find((p) => p.ts <= lastP.ts - 25 * 86400000);
+  if (ref) lines.push(`${t('trend_4w')} : <strong>${signed(lastP.v - ref.v, unit)}</strong>`);
+  if (key === 'weight' && S.profile.targetWeight && lastP) lines.push(`${t('to_target')} (${fmt(S.profile.targetWeight)} kg) : <strong>${signed(lastP.v - S.profile.targetWeight, unit)}</strong>`);
+  if (lines.length) h += `<div class="stack small">${lines.map((l) => `<div>${l}</div>`).join('')}</div>`;
+  return h;
+}
+
+const photoUrls = new Map();
+const photoUrl = (p) => { if (!photoUrls.has(p.id)) photoUrls.set(p.id, URL.createObjectURL(p.blob)); return photoUrls.get(p.id); };
+const angleLabel = (a) => t('angle_' + a);
+
+function photosBlock() {
+  let h = `<form data-form="photo" class="stack">
+    <div><label class="lbl">${t('photo_file')}</label><input class="field" type="file" name="file" accept="image/*" required style="padding-top:10px"></div>
+    <div class="grid2"><div><label class="lbl">${t('angle')}</label><select class="field" name="angle">${['front', 'side', 'back'].map((a) => `<option value="${a}">${angleLabel(a)}</option>`).join('')}</select></div>
+    <div><label class="lbl">${t('date')}</label><input class="field" type="date" name="date" value="${todayStr()}" required></div></div>
+    <button class="btn btn--block" type="submit">${t('add_photo')}</button>
+    <p class="muted small" style="margin:0">${t('photos_note')}</p></form>`;
+  if (!S.photos.length) return h;
+  const label = (p) => `${fmtDate(p.date)} · ${angleLabel(p.angle)}`;
+  if (S.photos.length > 1) {
+    if (!S.photos.some((p) => p.id === ui.cmpA)) ui.cmpA = S.photos[0].id;
+    if (!S.photos.some((p) => p.id === ui.cmpB)) ui.cmpB = S.photos[S.photos.length - 1].id;
+    const sel = (side, cur) => `<select class="field" data-change="cmp" data-side="${side}">${S.photos.map((p) =>
+      `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${esc(label(p))}</option>`).join('')}</select>`;
+    const a = S.photos.find((p) => p.id === ui.cmpA), b = S.photos.find((p) => p.id === ui.cmpB);
+    h += `<div class="lbl" style="margin-top:8px">${t('compare')}</div><div class="cmp">
+      <div>${sel('a', ui.cmpA)}<img src="${photoUrl(a)}" alt="${t('before')}"><div class="muted small">${t('before')}</div></div>
+      <div>${sel('b', ui.cmpB)}<img src="${photoUrl(b)}" alt="${t('after')}"><div class="muted small">${t('after')}</div></div></div>`;
+  }
+  h += `<div class="photos">${[...S.photos].reverse().slice(0, 12).map((p) =>
+    `<figure><img src="${photoUrl(p)}" alt="${esc(label(p))}" loading="lazy"><figcaption>${esc(label(p))}</figcaption>
+     <button class="btn btn--ghost btn--sm" data-act="del-photo" data-id="${p.id}" aria-label="${t('delete')}">✕</button></figure>`).join('')}</div>`;
+  return h;
+}
+
+function viewProgress() {
+  const start = periodStart();
+  const inP = S.workouts.filter((w) => w.ts >= start);
+  const sets = inP.reduce((a, w) => a + w.exercises.reduce((b, e) => b + e.sets.length, 0), 0);
+  const prs = inP.reduce((a, w) => a + (w.prs || 0), 0);
+  let h = `<h1>${t('nav_progress')}</h1>
+    <div class="pills" style="margin-bottom:12px">${Object.keys(PERIODS).map((k) =>
+      `<button class="pill ${ui.period === k ? 'is-on' : ''}" data-act="period" data-p="${k}">${t('period_' + k)}</button>`).join('')}</div>
+    <div class="card"><div class="grid3"><div class="stat">${inP.length}<small>${t('sessions')}</small></div>
+      <div class="stat">${sets}<small>${t('sets')}</small></div><div class="stat">${prs}<small>${t('records')}</small></div></div></div>
+    <h2>${t('per_exercise')}</h2><div class="card stack">${exerciseBlock(start)}</div>
+    <h2>${t('volume_title')}</h2><div class="card">
+      ${volumeStats(start).map((v) => `<div class="vol"><div class="row row--between"><strong>${esc(tr(MUSCLES[v.m]))}</strong>
+        <span class="muted">${fmt(v.avg)} ${t('per_week')} · ${t('this_week')} : ${v.cur}</span></div>
+        <div class="bar"><i style="width:${Math.min(100, (v.avg / 20) * 100).toFixed(0)}%"></i></div></div>`).join('')}
+      <p class="muted small" style="margin:0">${t('volume_hint')}</p></div>
+    <h2>${t('body_curves')}</h2><div class="card stack">${bodyBlock(start)}</div>
+    <h2>${t('photos_title')}</h2><div class="card stack">${photosBlock()}</div>`;
+  return h;
+}
+
+// Réduit la photo (1280 px max, JPEG) pour économiser la place sur l'appareil
+async function resizePhoto(file, max = 1280) {
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+    return blob || file;
+  } catch { return file; }
+}
+
 // ---------------------------------------------------------------- Rendu et routeur
-const VIEWS = { home: viewHome, program: viewProgram, equipment: viewEquipment, body: viewBody, settings: viewSettings, workout: viewWorkout };
+const VIEWS = { home: viewHome, program: viewProgram, equipment: viewEquipment, body: viewBody, progress: viewProgress, settings: viewSettings, workout: viewWorkout };
 
 function applyLangUi() {
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
@@ -515,6 +657,13 @@ const ACT = {
   async 'del-workout'(el) { if (confirm(t('confirm_delete'))) { await db.del('workouts', el.dataset.id); await load(); render(true); } },
   async 'del-cardio'(el) { if (confirm(t('confirm_delete'))) { await db.del('cardio', el.dataset.id); await load(); render(true); } },
   async 'del-body'(el) { if (confirm(t('confirm_delete'))) { await db.del('body', el.dataset.id); await load(); render(true); } },
+  'period'(el) { ui.period = el.dataset.p; render(true); },
+  async 'del-photo'(el) {
+    if (!confirm(t('confirm_delete'))) return;
+    await db.del('photos', el.dataset.id);
+    const u = photoUrls.get(el.dataset.id); if (u) { URL.revokeObjectURL(u); photoUrls.delete(el.dataset.id); }
+    await load(); render(true);
+  },
   // Matériel
   'eq-select'(el) { ui.equipSel = el.dataset.id; render(true); },
   async 'eq-preset'(el) { await addPlace(el.dataset.name); },
@@ -633,6 +782,9 @@ const CHG = {
     const s = S.draft.exercises[+el.dataset.ei].sets[+el.dataset.si];
     s[el.dataset.f] = num(el.value); await saveDraft();
   },
+  'prog-ex'(el) { ui.progEx = el.value; render(true); },
+  'metric'(el) { ui.metric = el.value; render(true); },
+  'cmp'(el) { if (el.dataset.side === 'a') ui.cmpA = el.value; else ui.cmpB = el.value; render(true); },
   async 'draft-felt'(el) { S.draft.felt = +el.value; await saveDraft(); },
   async 'draft-notes'(el) { S.draft.notes = el.value.slice(0, 1000); await saveDraft(); },
 };
@@ -652,6 +804,20 @@ const FRM = {
     const date = String(fd.get('date') || todayStr());
     await db.put('body', { id: uid(), date, ts: new Date(date + 'T12:00:00').getTime(), ...vals });
     await load(); render(true); toast(t('body_saved'));
+  },
+  async photo(fd, form) {
+    const file = fd.get('file');
+    if (!(file instanceof File) || !file.size) { toast(t('need_photo')); return; }
+    if (form.dataset.busy) return; // évite un doublon pendant le redimensionnement
+    form.dataset.busy = '1';
+    const btn = form.querySelector('button[type=submit]'); if (btn) btn.disabled = true;
+    toast(t('saving'));
+    try {
+      const blob = await resizePhoto(file);
+      const date = String(fd.get('date') || todayStr());
+      await db.put('photos', { id: uid(), date, ts: new Date(date + 'T12:00:00').getTime(), angle: fd.get('angle'), blob });
+    } finally { delete form.dataset.busy; if (btn) btn.disabled = false; }
+    form.reset(); await load(); render(true); toast(t('photo_saved'));
   },
   async profile(fd) {
     S.profile = {
