@@ -10,7 +10,15 @@ Les données restent sur l'appareil (IndexedDB). Sauvegarde et transfert par exp
 3. Dépôt, Settings, Pages : https://docs.github.com/pages — Source : « Deploy from a branch », branche `main`, dossier `/ (root)`.
 4. L'adresse sera `https://TON-PSEUDO.github.io/fitness-app/`.
 
-## Installer sur le téléphone
+## APK Android (automatique)
+
+Chaque envoi sur `main` déclenche GitHub Actions (onglet Actions) qui construit `Fitness.apk` et le publie dans Releases.
+Dernière version : https://github.com/stephvarin1987-code/Fitness-app/releases/latest/download/Fitness.apk
+(Autoriser les sources inconnues sur Android. Les mises à jour s'installent par-dessus.)
+
+L'APK est signé avec une clé de débogage publique (`android-signing/debug.keystore`) : parfait pour un usage perso ou entre amis, à ne pas publier tel quel sur le Play Store.
+
+## Installer sur le téléphone (sans APK)
 
 - iPhone : Safari, Partager, « Sur l'écran d'accueil ».
 - Android : Chrome, menu ⋮, « Installer l'application ».

@@ -1,0 +1,7 @@
+{
+  "appId": "com.runpixels.fitness",
+  "appName": "Fitness",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "adjustMarginsForEdgeToEdge": "force" }
+}

@@ -1,0 +1,67 @@
+# Construit l'APK Android à chaque mise à jour de la branche main
+# et le publie dans « Releases » (fichier Fitness.apk).
+name: Construire l'APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write # nécessaire pour créer la release
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Installer les dépendances
+        run: npm install --no-audit --no-fund
+
+      - name: Copier les fichiers web
+        run: |
+          mkdir www
+          cp -r index.html styles.css manifest.webmanifest sw.js js fonts icons www/
+
+      - name: Créer le projet Android
+        run: npx cap add android
+
+      - name: Générer les icônes (optionnel)
+        continue-on-error: true
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#E5231B' --iconBackgroundColorDark '#E5231B'
+
+      - name: Numéro de version
+        run: |
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
+
+      - name: Clé de signature stable (permet les mises à jour par-dessus)
+        run: |
+          mkdir -p ~/.android
+          cp android-signing/debug.keystore ~/.android/debug.keystore
+
+      - name: Compiler l'APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Renommer l'APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Fitness.apk
+
+      - name: Publier dans Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Fitness 1.${{ github.run_number }}
+          body: Installe Fitness.apk sur Android (autorise les sources inconnues). Les mises à jour s'installent par-dessus.
+          files: Fitness.apk
+          make_latest: true

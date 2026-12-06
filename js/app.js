@@ -16,6 +16,7 @@ const todayStr = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-JJ en 
 const fmtDate = (s) => new Date(s + 'T12:00:00').toLocaleDateString(loc(), { day: 'numeric', month: 'short' });
 const lbl = (x) => (typeof x === 'string' ? x : tr(x));
 const e1rm = (kg, reps) => kg * (1 + reps / 30); // formule d'Epley
+const isNative = () => !!window.Capacitor?.isNativePlatform?.(); // vrai dans l'APK
 
 // ---------------------------------------------------------------- État
 const S = { settings: {}, profile: {}, equips: [], programs: [], workouts: [], cardio: [], body: [], draft: null };
@@ -548,7 +549,16 @@ const ACT = {
   },
   // Réglages
   async export() {
-    const blob = new Blob([JSON.stringify(await exportAll(), null, 2)], { type: 'application/json' });
+    const json = JSON.stringify(await exportAll(), null, 2);
+    // Dans l'APK (Capacitor) : le téléchargement par lien ne marche pas, on passe par le partage Android
+    if (isNative()) {
+      const { Filesystem, Share } = window.Capacitor.Plugins;
+      const path = `fitness-backup-${todayStr()}.json`;
+      const { uri } = await Filesystem.writeFile({ path, data: json, directory: 'CACHE', encoding: 'utf8' });
+      await Share.share({ title: path, url: uri, dialogTitle: t('export') });
+      return;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `fitness-backup-${todayStr()}.json`;
     document.body.append(a); a.click(); a.remove();
@@ -683,6 +693,7 @@ async function init() {
   applyLangUi();
   render();
   navigator.storage?.persist?.();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Dans l'APK, les fichiers sont déjà embarqués : pas de service worker
+  if ('serviceWorker' in navigator && !isNative()) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 init();
