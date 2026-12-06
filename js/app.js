@@ -201,7 +201,8 @@ function weekStartTs() {
 function viewHome() {
   const prog = activeProgram();
   const d = S.draft;
-  let h = `<h1>${t('nav_home')}</h1><p class="muted">${esc(new Date().toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p>`;
+  const now = new Date();
+  let h = `<h1>${t('nav_home')}</h1><p class="muted" style="margin:0">${esc(now.toLocaleDateString(loc(), { weekday: 'long' }))}</p><p class="date"><b>${now.getDate()}</b> ${esc(now.toLocaleDateString(loc(), { month: 'long' }))}</p>`;
 
   if (d) {
     h += `<div class="card card--accent"><p class="muted">${t('in_progress')}</p><h3>${esc(lbl(d.dayName))}</h3>
@@ -291,6 +292,14 @@ const shiftDate = (str, n) => { const d = new Date(str + 'T12:00:00'); d.setDate
 const latestWeight = () => S.body.find((b) => b.weight != null)?.weight ?? null;
 const targets = () => computeTargets(S.profile, latestWeight());
 const mealsOn = (date) => S.meals.filter((m) => m.date === date);
+// Anneau de progression (valeur / objectif) ; le centre affiche main et sub
+function ring(v, goal, size, main, sub = '') {
+  const C = 2 * Math.PI * 42, pct = goal > 0 ? Math.min(1, v / goal) : 0;
+  const cls = goal > 0 && v > goal * 1.1 ? 'is-over' : pct === 0 ? 'is-empty' : '';
+  return `<div class="ring" style="--s:${size}px"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring__t" cx="50" cy="50" r="42"/>
+    <circle class="ring__f ${cls}" cx="50" cy="50" r="42" stroke-dasharray="${(C * pct).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/></svg>
+    <div class="ring__c"><b>${main}</b><small>${sub}</small></div></div>`;
+}
 const barHtml = (v, goal) => `<div class="bar ${v > goal * 1.1 ? '' : v >= goal * 0.9 ? 'bar--ok' : ''}"><i style="width:${goal > 0 ? Math.min(100, (v / goal) * 100).toFixed(0) : 0}%"></i></div>`;
 
 function foodOptions() {
@@ -316,11 +325,11 @@ function viewNutrition() {
     <button class="btn btn--outline btn--sm" data-act="n-day" data-d="1" aria-label="+1" ${ui.nDate == null ? 'disabled' : ''}>›</button></div>`;
 
   const left = tg ? tg.kcal - tot.kcal : 0;
-  h += `<div class="card"><div class="row row--between"><div class="stat">${fmt(tot.kcal, 0)}<small>${tg ? `/ ${fmt(tg.kcal, 0)} ${t('kcal')}` : t('kcal')}</small></div>
-    ${tg ? `<div class="muted" style="text-align:right">${left >= 0 ? t('remaining') + ' : ' + fmt(left, 0) : t('over') + ' ' + fmt(-left, 0)} ${t('kcal')}</div>` : ''}</div>
-    ${tg ? barHtml(tot.kcal, tg.kcal) : ''}
-    <div class="grid3" style="margin-top:12px">${[['protein', 'p', 'protein'], ['carbs', 'c', 'carbs'], ['fat', 'f', 'fat']].map(([lab, k, tk]) =>
-      `<div class="macro"><div class="muted small">${t(lab)}</div><b>${tot[k]}</b>${tg ? ` / ${tg[tk]}` : ''} ${t('g')}${tg ? barHtml(tot[k], tg[tk]) : ''}</div>`).join('')}</div></div>`;
+  h += `<div class="card"><div class="row" style="gap:16px">${ring(tot.kcal, tg?.kcal, 132, fmt(tot.kcal, 0), tg ? `/ ${fmt(tg.kcal, 0)} ${t('kcal')}` : t('kcal'))}
+    <div class="grow"><div class="muted">${tg ? (left >= 0 ? t('remaining') : t('over'))  : t('eaten')}</div>
+    <div class="stat">${tg ? fmt(Math.abs(left), 0) : fmt(tot.kcal, 0)}<small>${t('kcal')}</small></div></div></div>
+    <div class="grid3" style="margin-top:16px">${[['protein', 'p', 'protein'], ['carbs', 'c', 'carbs'], ['fat', 'f', 'fat']].map(([lab, k, tk]) =>
+      `<div class="macro">${ring(tot[k], tg?.[tk], 86, tot[k], t('g'))}<div class="muted small" style="margin-top:6px">${t(lab)}${tg ? ` · ${tg[tk]} g` : ''}</div></div>`).join('')}</div></div>`;
 
   if (!tg) h += `<div class="card"><p style="margin:0 0 8px">${t('need_profile')}</p><a class="btn btn--outline btn--sm" href="#/settings">${t('nav_settings')}</a></div>`;
   else h += `<details class="card"><summary class="btn btn--outline btn--block">${t('adjust')}</summary><div class="stack" style="margin-top:12px">
@@ -329,10 +338,11 @@ function viewNutrition() {
       <button class="btn" type="submit">${t('save')}</button></form></div></details>`;
 
   const wt = tg?.water ?? 2500;
-  h += `<div class="card"><div class="stat">${fmt(wml / 1000, 2)}<small>/ ${fmt(wt / 1000, 2)} L · ${t('water')}</small></div>${barHtml(wml, wt)}
-    <div class="row row--wrap" style="margin-top:12px"><button class="btn btn--outline btn--sm" data-act="water" data-ml="250">+250 ml</button>
+  h += `<div class="card"><div class="row" style="gap:16px">${ring(wml, wt, 96, fmt(wml / 1000, 2), 'L')}
+    <div class="grow stack"><div class="muted">${t('water')} · ${fmt(wt / 1000, 2)} L</div>
+    <div class="row row--wrap"><button class="btn btn--outline btn--sm" data-act="water" data-ml="250">+250 ml</button>
     <button class="btn btn--outline btn--sm" data-act="water" data-ml="500">+500 ml</button>
-    <button class="btn btn--ghost btn--sm" data-act="water" data-ml="-250">−250 ml</button></div></div>`;
+    <button class="btn btn--ghost btn--sm" data-act="water" data-ml="-250">−250 ml</button></div></div></div></div>`;
 
   for (const [k, lk] of MEAL_SLOTS) {
     const items = ms.filter((m) => m.slot === k);
@@ -444,9 +454,15 @@ function viewProgram() {
   return h + `<a class="btn btn--outline btn--block" href="#/equipment">${t('equip_link')}</a>`;
 }
 
+function sessionRing() {
+  const all = S.draft.exercises.flatMap((e) => e.sets), done = all.filter((x) => x.done).length;
+  return `<div class="card row" id="sessRing" style="gap:16px">${ring(done, all.length, 96, done, '/ ' + all.length)}
+    <div class="grow"><h3>${t('session_prog')}</h3><div class="muted">${t('sets_done')}</div></div></div>`;
+}
+
 function viewWorkout() {
   const d = S.draft;
-  let h = `<h1>${esc(lbl(d.dayName))}</h1>`;
+  let h = `<h1>${esc(lbl(d.dayName))}</h1>${sessionRing()}`;
   d.exercises.forEach((e, ei) => {
     const ex = EX[e.exId];
     const unit = ex.time ? t('seconds') : t('reps');
@@ -484,8 +500,8 @@ function lineChart(vals) {
   const pts = vals.map((v, i) => [pad + (i * (W - 2 * pad)) / (vals.length - 1), H - pad - ((v - min) / span) * (H - 2 * pad)]);
   const last = pts[pts.length - 1];
   return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(t('trend'))}">
-    <polyline points="${pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-    <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4" fill="var(--accent)"/></svg>
+    <polyline points="${pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="url(#gradLine)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="5" fill="#E8332A"/></svg>
     <div class="chart__legend"><span>${fmt(min)} kg</span><span>${fmt(max)} kg</span></div>`;
 }
 
@@ -576,8 +592,8 @@ function chartPts(pts, unit) {
   const xy = pts.map((p) => [pad + ((p.ts - t0) / tspan) * (W - 2 * pad), H - pad - ((p.v - min) / span) * (H - 2 * pad)]);
   const grid = [0, 0.5, 1].map((f) => { const y = (pad + f * (H - 2 * pad)).toFixed(1); return `<line x1="${pad}" x2="${W - pad}" y1="${y}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`; }).join('');
   return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(unit)}">${grid}
-    <polyline points="${xy.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-    ${xy.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5" fill="var(--accent)"/>`).join('')}</svg>
+    <polyline points="${xy.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="url(#gradLine)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    ${xy.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5" fill="#E8332A"/>`).join('')}</svg>
     <div class="chart__legend"><span>${fmtDate(pts[0].date)}</span><span>${fmt(min)}–${fmt(max)} ${esc(unit)}</span><span>${fmtDate(pts[pts.length - 1].date)}</span></div>`;
 }
 
@@ -765,6 +781,7 @@ const ACT = {
     row.classList.toggle('is-done', s.done);
     el.setAttribute('aria-pressed', String(s.done));
     await saveDraft();
+    const sr = $('#sessRing'); if (sr) sr.outerHTML = sessionRing();
     if (s.done) {
       startRest(e.rest || 90);
       // Record : meilleure charge estimée (1RM) battue par rapport à l'historique et à cette séance

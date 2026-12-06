@@ -1,12 +1,12 @@
 // Service worker : fonctionnement hors ligne.
 // Stratégie « cache d'abord, mise à jour en arrière-plan » : une nouvelle version
 // du site apparaît au deuxième chargement. Change CACHE pour forcer un nettoyage.
-const CACHE = 'fitness-v3';
+const CACHE = 'fitness-v4';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/db.js', './js/data.js', './js/i18n.js', './js/health.js',
-  './fonts/barlow-condensed-latin-600-normal.woff2',
-  './fonts/barlow-condensed-latin-700-normal.woff2',
+  './fonts/poppins-latin-500-normal.woff2', './fonts/poppins-latin-600-normal.woff2',
+  './fonts/poppins-latin-700-normal.woff2', './fonts/poppins-latin-800-normal.woff2',
   './fonts/inter-latin-wght-normal.woff2',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];

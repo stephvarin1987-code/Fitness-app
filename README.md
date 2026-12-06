@@ -35,7 +35,7 @@ Modifie les fichiers, envoie-les sur GitHub, puis dans `sw.js` change `CACHE = '
 - `js/i18n.js` : textes FR/DE
 - `js/db.js` : stockage local, export/import
 - `sw.js`, `manifest.webmanifest` : mode hors ligne et installation
-- `fonts/` : Barlow Condensed et Inter (licence SIL OFL 1.1), auto-hébergées
+- `fonts/` : Poppins et Inter (licence SIL OFL 1.1), auto-hébergées
 
 ## Confidentialité
 

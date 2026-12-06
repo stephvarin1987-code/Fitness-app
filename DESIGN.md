@@ -1,64 +1,52 @@
 # DESIGN.md — App Fitness (PWA FR/DE)
 
-Source unique de vérité visuelle. Style : énergique sportif. Accent : rouge. Thème clair et sombre selon l'appareil.
+Source unique de vérité visuelle. Style : « soft UI » sombre, énergique sportif, d'après la référence validée par Stéphane (cartes en relief, dégradés orange → rouge → magenta, anneaux de progression). Thème sombre uniquement.
 
 ## Tokens couleur
 
-| Token | Clair | Sombre | Usage |
-|---|---|---|---|
-| --bg | #F6F6F7 | #0E0E10 | Fond de page |
-| --surface | #FFFFFF | #18181B | Cartes |
-| --surface-2 | #ECECEE | #232327 | Champs, zones secondaires |
-| --text | #111114 | #F4F4F5 | Texte principal |
-| --text-muted | #6B6B73 | #A1A1AA | Texte secondaire |
-| --accent | #E5231B | #FF3B30 | Actions principales, progression |
-| --accent-ink | #FFFFFF | #FFFFFF | Texte sur accent |
-| --success | #16A34A | #22C55E | Record battu, objectif atteint |
-| --warning | #D97706 | #F59E0B | Fatigue élevée |
-| --border | #DEDEE2 | #2E2E33 | Séparateurs |
-
-Bascule via `@media (prefers-color-scheme: dark)`.
+| Token | Valeur | Usage |
+|---|---|---|
+| --bg | #26262A | Fond de page |
+| --surface | #19191B | Cartes (relief : --sh-out) |
+| --surface-2 | #131315 | Champs et pistes (en creux : --sh-in) |
+| --raise | #2E2E33 | Boutons secondaires, pastilles |
+| --text / --text-muted | #F4F4F5 / #9D9DA6 | Textes |
+| --accent | #E8332A | Rouge, soulignements, états actifs |
+| --orange / --magenta | #F59A1B / #A12F78 | Extrémités du dégradé |
+| --grad | 135° orange → rouge → magenta | Boutons, anneaux, courbes, chiffres clés, navigation |
+| --success / --warning | #22C55E / #F59E0B | Série validée, record / dépassement, alerte décharge |
 
 ## Typographie
 
-- Titres et chiffres clés : Barlow Condensed (600 / 700, majuscules possibles).
-- Texte : Inter (variable, 400 à 700).
+- Titres, chiffres, boutons : Poppins (500 / 600 / 700 / 800). Texte : Inter variable.
 - Polices auto-hébergées dans `fonts/` (licence OFL) : aucune requête vers Google Fonts (RGPD).
-- Échelle : 12 / 14 / 16 / 20 / 28 / 40 px.
-- Chiffres tabulaires (`font-variant-numeric: tabular-nums`) pour charges, répétitions, calories.
+- Échelle : 12 / 14 / 16 / 20 / 30 / 40 px. Chiffres tabulaires.
 
 ## Espacements et formes
 
-- Grille de 4 px : 4 / 8 / 12 / 16 / 24 / 32.
-- Rayons : 8 (champs), 16 (cartes), 999 (pastilles).
-- Gouttière mobile : 16 px. Zone tactile minimale : 48 px.
-- Navigation basse mobile (5 onglets), latérale sur PC.
+- Grille de 4 px. Rayons : 14 (champs, boutons), 24 (cartes), 999 (pastilles, barres).
+- Gouttière mobile 16 px. Zone tactile minimale 48 px.
+- Navigation : pilule flottante en dégradé, 6 onglets (Aujourd'hui, Programme, Nutrition, Corps, Progrès, Réglages) ; onglet actif = tuile claire. Verticale sur PC. Le matériel s'ouvre depuis Programme.
 
 ## Composants
 
-- Bouton principal (accent, plein), secondaire (contour), fantôme.
-- Carte d'exercice : nom, dernière charge, record.
-- Saisie de série : charge, répétitions, RPE, boutons +/−, validation en un tap.
-- Minuteur de repos flottant.
-- Sélecteur de matériel : pastilles cochables par catégorie.
-- Jauge macros (protéines, glucides, lipides) et anneau calories.
-- Graphique de tendance (poids, charges, mensurations).
-- Curseur fatigue / sommeil (1 à 5).
-- Pastille « Record » (success).
+- Boutons : principal (dégradé), secondaire (relief, texte orange), fantôme.
+- Anneau de progression (`ring()`) : calories, macros, eau, séries validées de la séance. Dépassement > 110 % en orange d'alerte.
+- Carte en relief, champ en creux, pastille cochable (dégradé si active).
+- Saisie de série : charge, reps, RPE, validation vert.
+- Courbes : trait en dégradé, axe proportionnel au temps.
 
 ## Effets
 
 | Élément | Effet | Durée |
 |---|---|---|
-| Série validée | Coche + léger pulse accent | 200 ms |
-| Record battu | Pastille qui apparaît + confettis légers | 600 ms |
-| Anneau calories | Remplissage animé | 500 ms |
+| Série validée | Pulse de la coche | 200 ms |
+| Anneau / barre | Remplissage animé | 500 ms |
 | Changement d'onglet | Fondu | 150 ms |
 
-Respecter `prefers-reduced-motion` : désactiver confettis et pulses.
+`prefers-reduced-motion` : animations désactivées.
 
 ## Accessibilité
 
-- Contraste AA minimum partout, y compris l'accent sur fond.
-- Libellés FR/DE sans largeur fixe (l'allemand est plus long).
+- Contraste AA sur fond sombre. Libellés FR/DE sans largeur fixe.
 - Unités métriques (kg, cm).

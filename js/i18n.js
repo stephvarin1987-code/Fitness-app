@@ -74,6 +74,7 @@ export const STR = {
     rec_curves: 'Récupération', nutri_curves: 'Nutrition', avg_kcal: 'Moyenne par jour enregistré', avg_prot: 'Protéines (moyenne)', days_logged: 'jours enregistrés',
     m_sleepH: 'Sommeil (h)', m_sleepQ: 'Qualité du sommeil', m_fatigue: 'Fatigue', m_sore: 'Courbatures', m_rhr: 'FC au repos', m_kcal: 'Calories', m_prot: 'Protéines (g)',
     equip_link: 'Modifier mon matériel et mes lieux',
+    session_prog: 'Progression de la séance', sets_done: 'séries validées',
     error: 'Une erreur est survenue.',
   },
   de: {
@@ -142,6 +143,7 @@ export const STR = {
     rec_curves: 'Erholung', nutri_curves: 'Ernährung', avg_kcal: 'Durchschnitt pro erfasstem Tag', avg_prot: 'Eiweiß (Durchschnitt)', days_logged: 'erfasste Tage',
     m_sleepH: 'Schlaf (Std.)', m_sleepQ: 'Schlafqualität', m_fatigue: 'Müdigkeit', m_sore: 'Muskelkater', m_rhr: 'Ruhepuls', m_kcal: 'Kalorien', m_prot: 'Eiweiß (g)',
     equip_link: 'Ausrüstung und Orte bearbeiten',
+    session_prog: 'Trainingsfortschritt', sets_done: 'Sätze erledigt',
     error: 'Es ist ein Fehler aufgetreten.',
   },
 };
