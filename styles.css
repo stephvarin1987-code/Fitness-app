@@ -181,3 +181,14 @@ details.day > summary h3 { text-transform: uppercase; }
 .photos figcaption { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 .photos .btn--ghost { position: absolute; top: 2px; right: 2px; background: rgb(0 0 0 / .55); color: #fff; min-height: 28px; padding: 0 8px; }
 .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+
+/* Nutrition et récupération */
+.meal-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--border); }
+.meal-row:first-of-type { border-top: 0; }
+.macro .bar { margin-top: 6px; }
+.macro b { font-family: var(--font-head); font-size: 22px; }
+.bar--ok > i { background: var(--success); }
+.card--warn { border-color: var(--warning); }
+.row--nowrap { flex-wrap: nowrap; }
+details.card > summary { cursor: pointer; list-style: none; }
+.btn:disabled { opacity: .4; cursor: default; }

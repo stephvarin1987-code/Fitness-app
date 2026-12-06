@@ -1,8 +1,8 @@
 # DATA-MODEL.md — App Fitness
 
-**Stockage local** : IndexedDB dans le navigateur de chaque appareil (aucun serveur, aucun compte). Les magasins sont : `kv` (profil, réglages, séance en cours), `equipment`, `programs`, `workouts`, `cardio`, `body`. Magasin `photos` ajouté (photos de progression réduites à 1280 px, incluses dans l'export JSON). Sauvegarde et transfert par export/import JSON. Chaque personne qui utilise l'app a ses propres données. Les tables ci-dessous décrivent les champs ; `user_id` n'existe pas en local.
+**Stockage local** : IndexedDB dans le navigateur de chaque appareil (aucun serveur, aucun compte). Les magasins sont : `kv` (profil, réglages, séance en cours), `equipment`, `programs`, `workouts`, `cardio`, `body`. Magasins `food` (aliments perso), `meals` (repas), `water` (eau, 1 ligne par jour), `recovery` (check-in, 1 ligne par jour, id = date) ajoutés (DB v3). Magasin `photos` ajouté (photos de progression réduites à 1280 px, incluses dans l'export JSON). Sauvegarde et transfert par export/import JSON. Chaque personne qui utilise l'app a ses propres données. Les tables ci-dessous décrivent les champs ; `user_id` n'existe pas en local.
 
-État de l'étape 2 : profil, matériel, programmes, séances, cardio et corps sont faits. Suivi de progression fait (onglet Progrès : courbe par exercice, volume par muscle, courbes du corps, photos). Nutrition et récupération viendront ensuite.
+État de l'étape 2 : profil, matériel, programmes, séances, cardio et corps sont faits. Suivi de progression fait (onglet Progrès : courbe par exercice, volume par muscle, courbes du corps, photos). Nutrition (objectifs calculés, repas, eau, base de ~65 aliments FR/DE + aliments perso) et récupération (sommeil, fatigue, courbatures, FC repos, alerte de décharge) faits : onglet Nutrition, carte Récupération dans Corps, courbes dans Progrès. Le matériel s'ouvre depuis l'onglet Programme.
 
 ## Profil et objectifs
 

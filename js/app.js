@@ -3,6 +3,7 @@
 import { db, kvGet, kvSet, uid, exportAll, importAll, resetAll } from './db.js';
 import { t, tr, setLang, getLang, detectLang } from './i18n.js';
 import { EQUIPMENT, EQUIP_CATS, MUSCLES, EX, CARDIO, SLOTS, TEMPLATES } from './data.js';
+import { FOODS, FOOD_CATS, macrosFor, sumMeals, computeTargets, deloadReasons } from './health.js';
 
 // ---------------------------------------------------------------- Utilitaires
 const $ = (s, r = document) => r.querySelector(s);
@@ -19,16 +20,18 @@ const e1rm = (kg, reps) => kg * (1 + reps / 30); // formule d'Epley
 const isNative = () => !!window.Capacitor?.isNativePlatform?.(); // vrai dans l'APK
 
 // ---------------------------------------------------------------- État
-const S = { settings: {}, profile: {}, equips: [], programs: [], workouts: [], cardio: [], body: [], photos: [], draft: null };
-const ui = { period: '3m', progEx: null, metric: 'weight', cmpA: null, cmpB: null, equipSel: null, showNewProg: false, newProg: { template: 'fullbody', days: 3, equipId: null }, open: {} };
+const S = { settings: {}, profile: {}, equips: [], programs: [], workouts: [], cardio: [], body: [], photos: [], food: [], meals: [], water: [], recovery: [], draft: null };
+const ui = { nDate: null, slot: null, rmetric: 'sleepH', period: '3m', progEx: null, metric: 'weight', cmpA: null, cmpB: null, equipSel: null, showNewProg: false, newProg: { template: 'fullbody', days: 3, equipId: null }, open: {} };
 
 async function load() {
   S.settings = await kvGet('settings', { id: 'settings', lang: detectLang(), activeEquip: null, activeProgram: null });
   S.profile = await kvGet('profile', { id: 'profile' });
   S.draft = await kvGet('draft', null);
-  [S.equips, S.programs, S.workouts, S.cardio, S.body, S.photos] = await Promise.all(
-    ['equipment', 'programs', 'workouts', 'cardio', 'body', 'photos'].map((s) => db.all(s))
+  [S.equips, S.programs, S.workouts, S.cardio, S.body, S.photos, S.food, S.meals, S.water, S.recovery] = await Promise.all(
+    ['equipment', 'programs', 'workouts', 'cardio', 'body', 'photos', 'food', 'meals', 'water', 'recovery'].map((s) => db.all(s))
   );
+  S.recovery.sort((a, b) => b.ts - a.ts);
+  S.meals.sort((a, b) => (a.created ?? a.ts) - (b.created ?? b.ts));
   S.photos.sort((a, b) => a.ts - b.ts);
   S.workouts.sort((a, b) => b.ts - a.ts);
   S.cardio.sort((a, b) => b.ts - a.ts);
@@ -205,6 +208,14 @@ function viewHome() {
       <a class="btn btn--block" style="margin-top:12px" href="#/workout">${t('resume')}</a></div>`;
   }
 
+  const dl = deloadReasons(S.recovery, S.workouts, Date.now(), S.settings.deloadAck || 0);
+  if (dl.length) {
+    h += `<div class="card card--warn"><h3>${t('deload_title')}</h3>
+      <p class="muted" style="margin:8px 0">${t('deload_reasons')} : ${esc(dl.map((c) => t('dl_' + c)).join(' · '))}</p>
+      <p style="margin:0 0 8px">${t('deload_how')}</p>
+      <button class="btn btn--outline btn--sm" data-act="deload-ok">${t('deload_ok')}</button></div>`;
+  }
+
   const steps = [
     { done: !!S.profile.saved, label: t('step_profile'), href: '#/settings' },
     { done: S.equips.length > 0, label: t('step_equipment'), href: '#/equipment' },
@@ -235,6 +246,13 @@ function viewHome() {
     <div class="stat">${cm}<small>${t('cardio_min')}</small></div>
     <div class="stat">${lastW ? fmt(lastW.weight) : '–'}<small>${t('last_weight')} (kg)</small></div></div></div>`;
 
+  const tot = sumMeals(mealsOn(todayStr()));
+  const wml = S.water.find((w) => w.id === todayStr())?.ml ?? 0;
+  h += `<div class="card"><div class="row row--between"><p class="muted" style="margin:0">${t('home_nutri')}</p><a class="btn btn--outline btn--sm" href="#/nutrition">${t('see')}</a></div>
+    <div class="grid3" style="margin-top:12px"><div class="stat">${fmt(tot.kcal, 0)}<small>${t('kcal')}</small></div>
+    <div class="stat">${tot.p}<small>${t('protein')} (g)</small></div><div class="stat">${fmt(wml / 1000, 2)}<small>${t('water')} (L)</small></div></div>
+    ${S.recovery.some((r) => r.id === todayStr()) ? '' : `<a class="btn btn--ghost btn--block" style="margin-top:8px" href="#/body">${t('fill_checkin')}</a>`}</div>`;
+
   h += `<details class="card"><summary class="btn btn--outline btn--block">${t('add_cardio')}</summary>
     <form data-form="cardio" class="stack" style="margin-top:12px">
       <div><label class="lbl">${t('cardio_type')}</label><select class="field" name="type">${CARDIO.map((c) => `<option value="${c.id}">${esc(tr(c.name))}</option>`).join('')}</select></div>
@@ -264,6 +282,83 @@ function viewHome() {
     }
   }
   return h + '</div>';
+}
+
+// ---------------------------------------------------------------- Nutrition
+const MEAL_SLOTS = [['b', 'meal_b'], ['l', 'meal_l'], ['d', 'meal_d'], ['s', 'meal_s']];
+const slotNow = () => { const h = new Date().getHours(); return h < 10 ? 'b' : h < 15 ? 'l' : h < 18 ? 's' : 'd'; };
+const shiftDate = (str, n) => { const d = new Date(str + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+const latestWeight = () => S.body.find((b) => b.weight != null)?.weight ?? null;
+const targets = () => computeTargets(S.profile, latestWeight());
+const mealsOn = (date) => S.meals.filter((m) => m.date === date);
+const barHtml = (v, goal) => `<div class="bar ${v > goal * 1.1 ? '' : v >= goal * 0.9 ? 'bar--ok' : ''}"><i style="width:${goal > 0 ? Math.min(100, (v / goal) * 100).toFixed(0) : 0}%"></i></div>`;
+
+function foodOptions() {
+  const byName = (a, b) => tr(a.name).localeCompare(tr(b.name), loc());
+  let h = '';
+  if (S.food.length) h += `<optgroup label="${esc(t('my_foods'))}">${[...S.food].sort(byName).map((f) => `<option value="c:${f.id}">${esc(f.name)}</option>`).join('')}</optgroup>`;
+  for (const [cat, label] of Object.entries(FOOD_CATS)) {
+    h += `<optgroup label="${esc(tr(label))}">${Object.values(FOODS).filter((f) => f.cat === cat).sort(byName).map((f) => `<option value="f:${f.id}">${esc(tr(f.name))}</option>`).join('')}</optgroup>`;
+  }
+  return h;
+}
+
+function viewNutrition() {
+  const today = todayStr();
+  const date = ui.nDate ?? today;
+  const tg = targets();
+  const ms = mealsOn(date), tot = sumMeals(ms);
+  const wml = S.water.find((w) => w.id === date)?.ml ?? 0;
+  const letters = getLang() === 'de' ? ['E', 'K', 'F'] : ['P', 'G', 'L'];
+  let h = `<h1>${t('nutri_title')}</h1>
+    <div class="row row--between" style="margin-bottom:12px"><button class="btn btn--outline btn--sm" data-act="n-day" data-d="-1" aria-label="-1">‹</button>
+    <strong>${date === today ? t('today') : esc(fmtDate(date))}</strong>
+    <button class="btn btn--outline btn--sm" data-act="n-day" data-d="1" aria-label="+1" ${ui.nDate == null ? 'disabled' : ''}>›</button></div>`;
+
+  const left = tg ? tg.kcal - tot.kcal : 0;
+  h += `<div class="card"><div class="row row--between"><div class="stat">${fmt(tot.kcal, 0)}<small>${tg ? `/ ${fmt(tg.kcal, 0)} ${t('kcal')}` : t('kcal')}</small></div>
+    ${tg ? `<div class="muted" style="text-align:right">${left >= 0 ? t('remaining') + ' : ' + fmt(left, 0) : t('over') + ' ' + fmt(-left, 0)} ${t('kcal')}</div>` : ''}</div>
+    ${tg ? barHtml(tot.kcal, tg.kcal) : ''}
+    <div class="grid3" style="margin-top:12px">${[['protein', 'p', 'protein'], ['carbs', 'c', 'carbs'], ['fat', 'f', 'fat']].map(([lab, k, tk]) =>
+      `<div class="macro"><div class="muted small">${t(lab)}</div><b>${tot[k]}</b>${tg ? ` / ${tg[tk]}` : ''} ${t('g')}${tg ? barHtml(tot[k], tg[tk]) : ''}</div>`).join('')}</div></div>`;
+
+  if (!tg) h += `<div class="card"><p style="margin:0 0 8px">${t('need_profile')}</p><a class="btn btn--outline btn--sm" href="#/settings">${t('nav_settings')}</a></div>`;
+  else h += `<details class="card"><summary class="btn btn--outline btn--block">${t('adjust')}</summary><div class="stack" style="margin-top:12px">
+      <p class="muted small" style="margin:0">${t('maintenance')} ≈ ${fmt(tg.tdee, 0)} ${t('kcal')} · ${t('target')} ≈ ${fmt(tg.auto, 0)} ${t('kcal')}<br>${t('goals_note')}</p>
+      <form data-form="kcal" class="row"><input class="field" name="kcal" inputmode="numeric" placeholder="${esc(t('kcal_override'))}" value="${S.profile.kcalOverride ?? ''}">
+      <button class="btn" type="submit">${t('save')}</button></form></div></details>`;
+
+  const wt = tg?.water ?? 2500;
+  h += `<div class="card"><div class="stat">${fmt(wml / 1000, 2)}<small>/ ${fmt(wt / 1000, 2)} L · ${t('water')}</small></div>${barHtml(wml, wt)}
+    <div class="row row--wrap" style="margin-top:12px"><button class="btn btn--outline btn--sm" data-act="water" data-ml="250">+250 ml</button>
+    <button class="btn btn--outline btn--sm" data-act="water" data-ml="500">+500 ml</button>
+    <button class="btn btn--ghost btn--sm" data-act="water" data-ml="-250">−250 ml</button></div></div>`;
+
+  for (const [k, lk] of MEAL_SLOTS) {
+    const items = ms.filter((m) => m.slot === k);
+    h += `<div class="card"><div class="row row--between"><h3>${t(lk)}</h3><span class="muted">${fmt(sumMeals(items).kcal, 0)} ${t('kcal')}</span></div>${items.map((m) =>
+      `<div class="meal-row"><div><strong>${esc(lbl(m.name))}</strong><div class="muted small">${fmt(m.g, 0)} g · ${letters[0]} ${fmt(m.p)} · ${letters[1]} ${fmt(m.c)} · ${letters[2]} ${fmt(m.f)}</div></div>
+      <div class="row row--nowrap"><span>${fmt(m.kcal, 0)}</span><button class="btn btn--ghost btn--sm" data-act="del-meal" data-id="${m.id}" aria-label="${t('delete')}">✕</button></div></div>`).join('')}</div>`;
+  }
+
+  const slot = ui.slot ?? slotNow();
+  h += `<div class="card"><h3 style="margin-bottom:12px">${t('add_food')}</h3><form data-form="meal" class="stack">
+    <div class="grid2"><div><label class="lbl">${t('meal')}</label><select class="field" name="slot">${MEAL_SLOTS.map(([k, lk]) => `<option value="${k}" ${k === slot ? 'selected' : ''}>${t(lk)}</option>`).join('')}</select></div>
+    <div><label class="lbl">${t('grams')}</label><input class="field" name="g" inputmode="decimal" required></div></div>
+    <div><label class="lbl">${t('food')}</label><select class="field" name="food">${foodOptions()}</select></div>
+    <button class="btn btn--block" type="submit">${t('add')}</button></form></div>`;
+
+  h += `<details class="card"><summary class="btn btn--outline btn--block">${t('new_food')}</summary><form data-form="food" class="stack" style="margin-top:12px">
+    <div><label class="lbl">${t('food_name')}</label><input class="field" name="name" required maxlength="60"></div>
+    <p class="muted small" style="margin:0">${t('per100')}</p>
+    <div class="grid2"><div><label class="lbl">${t('kcal')}</label><input class="field" name="k" inputmode="decimal" required></div>
+    <div><label class="lbl">${t('protein')} (g)</label><input class="field" name="p" inputmode="decimal"></div>
+    <div><label class="lbl">${t('carbs')} (g)</label><input class="field" name="c" inputmode="decimal"></div>
+    <div><label class="lbl">${t('fat')} (g)</label><input class="field" name="f" inputmode="decimal"></div></div>
+    <button class="btn btn--block" type="submit">${t('save')}</button></form>
+    ${S.food.map((f) => `<div class="meal-row"><div><strong>${esc(f.name)}</strong><div class="muted small">${fmt(f.k, 0)} ${t('kcal')} · ${letters[0]} ${fmt(f.p)} · ${letters[1]} ${fmt(f.c)} · ${letters[2]} ${fmt(f.f)}</div></div>
+      <button class="btn btn--ghost btn--sm" data-act="del-food" data-id="${f.id}" aria-label="${t('delete')}">✕</button></div>`).join('')}</details>`;
+  return h;
 }
 
 function viewEquipment() {
@@ -333,7 +428,8 @@ function viewProgram() {
       <div><label class="lbl">${t('place')}</label><select class="field" data-change="np-place">${S.equips.map((e) =>
         `<option value="${e.id}" ${e.id === np.equipId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>
       <button class="btn btn--block" data-act="gen-prog">${t('generate')}</button>
-      ${prog ? `<button class="btn btn--ghost btn--block" data-act="prog-cancel">${t('cancel')}</button>` : ''}</div>`;
+      ${prog ? `<button class="btn btn--ghost btn--block" data-act="prog-cancel">${t('cancel')}</button>` : ''}</div>
+      <a class="btn btn--outline btn--block" href="#/equipment">${t('equip_link')}</a>`;
     return h;
   }
 
@@ -345,7 +441,7 @@ function viewProgram() {
     <button class="btn btn--danger btn--sm" data-act="prog-del">${t('delete_program')}</button></div></div>`;
   h += `<p class="muted">${t('cardio_tip')}</p>`;
   h += prog.days.map((d) => dayHtml(prog, d)).join('');
-  return h;
+  return h + `<a class="btn btn--outline btn--block" href="#/equipment">${t('equip_link')}</a>`;
 }
 
 function viewWorkout() {
@@ -393,6 +489,26 @@ function lineChart(vals) {
     <div class="chart__legend"><span>${fmt(min)} kg</span><span>${fmt(max)} kg</span></div>`;
 }
 
+function recoveryCard() {
+  const cur = S.recovery.find((r) => r.id === todayStr()) ?? {};
+  const sel = (name, label, v) => `<div><label class="lbl">${label}</label><select class="field" name="${name}"><option value="">–</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${v === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+  let h = `<h2>${t('rec_title')}</h2><div class="card"><form data-form="recovery" class="stack">
+    <div><label class="lbl">${t('date')}</label><input class="field" type="date" name="date" value="${todayStr()}" required></div>
+    <div class="grid2"><div><label class="lbl">${t('sleep_h')}</label><input class="field" name="sleepH" inputmode="decimal" value="${inputVal(cur.sleepH)}"></div>
+    <div><label class="lbl">${t('rhr')}</label><input class="field" name="rhr" inputmode="numeric" value="${inputVal(cur.rhr)}"></div></div>
+    ${sel('sleepQ', t('sleep_q'), cur.sleepQ)}${sel('fatigue', t('fatigue'), cur.fatigue)}${sel('sore', t('sore'), cur.sore)}
+    <button class="btn btn--block" type="submit">${t('save')}</button></form></div>`;
+  if (S.recovery.length) {
+    h += `<div class="card"><div class="lbl">${t('rec_history')}</div>${S.recovery.slice(0, 7).map((r) => {
+      const parts = [r.sleepH != null && `${fmt(r.sleepH)} h`, r.sleepQ != null && `${t('m_sleepQ')} ${r.sleepQ}/5`, r.fatigue != null && `${t('m_fatigue')} ${r.fatigue}/5`,
+        r.sore != null && `${t('m_sore')} ${r.sore}/5`, r.rhr != null && `${r.rhr} bpm`].filter(Boolean);
+      return `<div class="list-item"><div><strong>${fmtDate(r.date)}</strong><div class="muted">${esc(parts.join(' · '))}</div></div>
+        <button class="btn btn--ghost btn--sm" data-act="del-rec" data-id="${r.id}" aria-label="${t('delete')}">✕</button></div>`;
+    }).join('')}</div>`;
+  }
+  return h;
+}
+
 function viewBody() {
   const fld = (name, label, mode = 'decimal') => `<div><label class="lbl">${label}</label><input class="field" name="${name}" inputmode="${mode}"></div>`;
   let h = `<h1>${t('body_title')}</h1>
@@ -400,6 +516,7 @@ function viewBody() {
       <div><label class="lbl">${t('date')}</label><input class="field" type="date" name="date" value="${todayStr()}" required></div>
       <div class="grid2">${fld('weight', t('weight_kg'))}${fld('bf', t('bodyfat'))}${fld('waist', t('waist'))}${fld('hips', t('hips'))}${fld('chest', t('chest'))}${fld('arm', t('arm'))}${fld('thigh', t('thigh'))}</div>
       <button class="btn btn--block" type="submit">${t('save')}</button></form></div>`;
+  h += recoveryCard();
   const wts = [...S.body].filter((b) => b.weight != null).reverse().slice(-30).map((b) => b.weight);
   if (wts.length > 1) h += `<div class="card"><h3 style="margin-bottom:8px">${t('trend')}</h3>${lineChart(wts)}</div>`;
   h += `<h2>${t('measures')}</h2><div class="card">`;
@@ -521,6 +638,26 @@ function bodyBlock(start) {
   return h;
 }
 
+const RMETRICS = [['sleepH', 'm_sleepH', 'h'], ['sleepQ', 'm_sleepQ', '/5'], ['fatigue', 'm_fatigue', '/5'], ['sore', 'm_sore', '/5'], ['rhr', 'm_rhr', 'bpm']];
+function recoveryBlock(start) {
+  if (!S.recovery.length) return `<p class="muted" style="margin:0">${t('no_history')}</p>`;
+  const [key, lk, unit] = RMETRICS.find((m) => m[0] === ui.rmetric) ?? RMETRICS[0];
+  const pts = [...S.recovery].reverse().filter((r) => r[key] != null && r.ts >= start).map((r) => ({ ts: r.ts, date: r.date, v: r[key] }));
+  return `<select class="field" data-change="rmetric" aria-label="${t('rec_curves')}">${RMETRICS.map((m) =>
+    `<option value="${m[0]}" ${m[0] === key ? 'selected' : ''}>${esc(t(m[1]))}</option>`).join('')}</select>${chartPts(pts, unit)}`;
+}
+
+function nutritionBlock(start) {
+  const byDate = new Map();
+  for (const m of S.meals) if (m.ts >= start) { (byDate.get(m.date) || byDate.set(m.date, []).get(m.date)).push(m); }
+  if (!byDate.size) return `<p class="muted" style="margin:0">${t('no_history')}</p>`;
+  const days = [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, ms]) => ({ date, ts: new Date(date + 'T12:00:00').getTime(), ...sumMeals(ms) }));
+  const avg = (k) => days.reduce((a, d) => a + d[k], 0) / days.length;
+  return `${chartPts(days.map((d) => ({ ts: d.ts, date: d.date, v: d.kcal })), t('kcal'))}
+    <div class="stack small"><div>${t('avg_kcal')} : <strong>${fmt(avg('kcal'), 0)} ${t('kcal')}</strong> (${days.length} ${t('days_logged')})</div>
+    <div>${t('avg_prot')} : <strong>${fmt(avg('p'), 0)} g</strong></div></div>`;
+}
+
 const photoUrls = new Map();
 const photoUrl = (p) => { if (!photoUrls.has(p.id)) photoUrls.set(p.id, URL.createObjectURL(p.blob)); return photoUrls.get(p.id); };
 const angleLabel = (a) => t('angle_' + a);
@@ -567,6 +704,8 @@ function viewProgress() {
         <div class="bar"><i style="width:${Math.min(100, (v.avg / 20) * 100).toFixed(0)}%"></i></div></div>`).join('')}
       <p class="muted small" style="margin:0">${t('volume_hint')}</p></div>
     <h2>${t('body_curves')}</h2><div class="card stack">${bodyBlock(start)}</div>
+    <h2>${t('rec_curves')}</h2><div class="card stack">${recoveryBlock(start)}</div>
+    <h2>${t('nutri_curves')}</h2><div class="card stack">${nutritionBlock(start)}</div>
     <h2>${t('photos_title')}</h2><div class="card stack">${photosBlock()}</div>`;
   return h;
 }
@@ -585,7 +724,7 @@ async function resizePhoto(file, max = 1280) {
 }
 
 // ---------------------------------------------------------------- Rendu et routeur
-const VIEWS = { home: viewHome, program: viewProgram, equipment: viewEquipment, body: viewBody, progress: viewProgress, settings: viewSettings, workout: viewWorkout };
+const VIEWS = { home: viewHome, program: viewProgram, equipment: viewEquipment, body: viewBody, nutrition: viewNutrition, progress: viewProgress, settings: viewSettings, workout: viewWorkout };
 
 function applyLangUi() {
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
@@ -604,7 +743,7 @@ function render(keepScroll = false) {
     console.error(err);
     $('#app').innerHTML = `<p>${esc(t('error'))}</p>`;
   }
-  const navRoute = route === 'workout' ? 'home' : route;
+  const navRoute = route === 'workout' ? 'home' : route === 'equipment' ? 'program' : route;
   document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('is-on', a.dataset.route === navRoute));
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
 }
@@ -658,6 +797,20 @@ const ACT = {
   async 'del-cardio'(el) { if (confirm(t('confirm_delete'))) { await db.del('cardio', el.dataset.id); await load(); render(true); } },
   async 'del-body'(el) { if (confirm(t('confirm_delete'))) { await db.del('body', el.dataset.id); await load(); render(true); } },
   'period'(el) { ui.period = el.dataset.p; render(true); },
+  'n-day'(el) {
+    const d = shiftDate(ui.nDate ?? todayStr(), +el.dataset.d);
+    ui.nDate = d >= todayStr() ? null : d; render(true);
+  },
+  async water(el) {
+    const date = ui.nDate ?? todayStr();
+    const cur = S.water.find((w) => w.id === date)?.ml ?? 0;
+    await db.put('water', { id: date, date, ml: Math.max(0, Math.min(10000, cur + +el.dataset.ml)) });
+    await load(); render(true);
+  },
+  async 'del-meal'(el) { await db.del('meals', el.dataset.id); await load(); render(true); },
+  async 'del-food'(el) { if (confirm(t('confirm_delete'))) { await db.del('food', el.dataset.id); await load(); render(true); } },
+  async 'del-rec'(el) { if (confirm(t('confirm_delete'))) { await db.del('recovery', el.dataset.id); await load(); render(true); } },
+  async 'deload-ok'() { S.settings.deloadAck = Date.now(); await saveSettings(); render(true); },
   async 'del-photo'(el) {
     if (!confirm(t('confirm_delete'))) return;
     await db.del('photos', el.dataset.id);
@@ -784,6 +937,7 @@ const CHG = {
   },
   'prog-ex'(el) { ui.progEx = el.value; render(true); },
   'metric'(el) { ui.metric = el.value; render(true); },
+  'rmetric'(el) { ui.rmetric = el.value; render(true); },
   'cmp'(el) { if (el.dataset.side === 'a') ui.cmpA = el.value; else ui.cmpB = el.value; render(true); },
   async 'draft-felt'(el) { S.draft.felt = +el.value; await saveDraft(); },
   async 'draft-notes'(el) { S.draft.notes = el.value.slice(0, 1000); await saveDraft(); },
@@ -805,6 +959,42 @@ const FRM = {
     await db.put('body', { id: uid(), date, ts: new Date(date + 'T12:00:00').getTime(), ...vals });
     await load(); render(true); toast(t('body_saved'));
   },
+  async meal(fd) {
+    const g = num(fd.get('g'));
+    if (!(g > 0)) { toast(t('need_grams')); return; }
+    const [kind, id] = String(fd.get('food')).split(':');
+    const food = kind === 'c' ? S.food.find((x) => x.id === id) : FOODS[id];
+    if (!food) return;
+    const date = ui.nDate ?? todayStr();
+    ui.slot = MEAL_SLOTS.some(([k]) => k === fd.get('slot')) ? fd.get('slot') : slotNow();
+    await db.put('meals', { id: uid(), date, ts: new Date(date + 'T12:00:00').getTime(), created: Date.now(), slot: ui.slot, foodId: food.id, name: food.name, g, ...macrosFor(food, g) });
+    await load(); render(true); toast(t('meal_saved'));
+  },
+  async food(fd, form) {
+    const name = String(fd.get('name') || '').trim().slice(0, 60), k = num(fd.get('k'));
+    if (!name || !(k >= 0)) return;
+    await db.put('food', { id: uid(), name, k, p: num(fd.get('p')) || 0, c: num(fd.get('c')) || 0, f: num(fd.get('f')) || 0 });
+    form.reset(); await load(); render(true); toast(t('food_saved'));
+  },
+  async kcal(fd) {
+    const v = num(fd.get('kcal'));
+    S.profile.kcalOverride = v > 0 ? Math.round(v) : null;
+    await kvSet('profile', S.profile); render(true); toast(t('saved'));
+  },
+  async recovery(fd) {
+    const rng = (v, lo, hi) => (v != null && v >= lo && v <= hi ? v : null);
+    const vals = {
+      sleepH: rng(num(fd.get('sleepH')), 0, 24), rhr: rng(num(fd.get('rhr')), 25, 220),
+      sleepQ: rng(num(fd.get('sleepQ')), 1, 5), fatigue: rng(num(fd.get('fatigue')), 1, 5), sore: rng(num(fd.get('sore')), 1, 5),
+    };
+    if (!Object.values(vals).some((v) => v != null)) { toast(t('need_value')); return; }
+    const date = String(fd.get('date') || todayStr());
+    const old = S.recovery.find((r) => r.id === date) ?? {};
+    const merged = { ...old };
+    for (const [k, v] of Object.entries(vals)) if (v != null) merged[k] = v;
+    await db.put('recovery', { ...merged, id: date, date, ts: new Date(date + 'T12:00:00').getTime() });
+    await load(); render(true); toast(t('rec_saved'));
+  },
   async photo(fd, form) {
     const file = fd.get('file');
     if (!(file instanceof File) || !file.size) { toast(t('need_photo')); return; }
@@ -822,7 +1012,7 @@ const FRM = {
   async profile(fd) {
     S.profile = {
       id: 'profile', saved: true, height: num(fd.get('height')), birthdate: String(fd.get('birthdate') || ''), sex: fd.get('sex'),
-      level: fd.get('level'), daysWeek: num(fd.get('daysWeek')), sessionMin: num(fd.get('sessionMin')), goal: fd.get('goal'), targetWeight: num(fd.get('targetWeight')),
+      level: fd.get('level'), daysWeek: num(fd.get('daysWeek')), sessionMin: num(fd.get('sessionMin')), goal: fd.get('goal'), targetWeight: num(fd.get('targetWeight')), kcalOverride: S.profile.kcalOverride ?? null,
     };
     await kvSet('profile', S.profile); toast(t('saved'));
   },

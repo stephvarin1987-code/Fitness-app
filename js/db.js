@@ -1,8 +1,8 @@
 // Stockage local : IndexedDB, un magasin par type de données.
 // Aucune donnée ne quitte l'appareil (export/import JSON pour sauvegarder ou transférer).
 const DB_NAME = 'fitness-app';
-const DB_VERSION = 2; // v2 : ajout du magasin « photos »
-export const STORES = ['kv', 'equipment', 'programs', 'workouts', 'cardio', 'body', 'photos'];
+const DB_VERSION = 3; // v2 : photos ; v3 : food, meals, water, recovery
+export const STORES = ['kv', 'equipment', 'programs', 'workouts', 'cardio', 'body', 'photos', 'food', 'meals', 'water', 'recovery'];
 
 let dbPromise;
 function open() {
@@ -53,7 +53,7 @@ const blobToDataUrl = (blob) => new Promise((res, rej) => {
 
 // Sauvegarde complète en un objet JSON (les photos sont converties en texte)
 export async function exportAll() {
-  const out = { app: 'fitness-app', version: 2, exportedAt: new Date().toISOString() };
+  const out = { app: 'fitness-app', version: 3, exportedAt: new Date().toISOString() };
   for (const s of STORES) out[s] = await db.all(s);
   out.photos = await Promise.all(out.photos.map(async (p) => ({ ...p, blob: await blobToDataUrl(p.blob) })));
   return out;
